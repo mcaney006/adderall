@@ -1,0 +1,4 @@
+interface:
+  display_name: "Adderall"
+  short_description: "Finish a task and check the result"
+  default_prompt: "Use $adderall to finish the current task and verify the result."

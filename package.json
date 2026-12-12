@@ -1,0 +1,19 @@
+{
+  "name": "@mcaney006/adderall",
+  "version": "1.0.1",
+  "description": "A Claude Code and Codex skill for debugging, benchmarking, reviewing and shipping changes.",
+  "repository": "github:mcaney006/adderall",
+  "license": "UNLICENSED",
+  "type": "module",
+  "bin": {
+    "adderall": "bin/adderall.mjs"
+  },
+  "files": [
+    "bin/adderall.mjs",
+    "skills/adderall/SKILL.md",
+    "skills/adderall/agents/openai.yaml"
+  ],
+  "scripts": {
+    "test": "node --test test/installer.test.mjs"
+  }
+}
