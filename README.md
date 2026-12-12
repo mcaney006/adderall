@@ -1,110 +1,105 @@
 # Adderall
 
-A Claude Code and Codex skill for finishing a task with fewer round trips.
-It starts independent work in parallel, reuses earlier results and changes
-tactics when a fix fails. An optional Rust hook blocks repeated tool calls.
+A Claude Code and Codex skill with a native loop guard written in [Bend](https://bend-lang.com).
 
 ```text
-/adderall debug The last CSV record disappears when the file has no trailing newline.
-$adderall perf Cut startup time. Preserve the output and measure cold runs.
+/adderall debug The CSV reader drops the last row when there's no trailing newline.
+$adderall perf Cut startup time. Keep the output identical and measure cold runs.
 ```
 
-## Install with the Rust guard
+If the same test fails twice with the same output, Adderall blocks the third
+attempt. A successful editor change lets the agent test again.
 
-On macOS or Linux, use Node 22+, Git and [Rust 1.89+ with Cargo](https://rustup.rs/).
-The installer builds the binary locally with locked dependencies.
+## Install
 
 ```sh
-npx github:mcaney006/adderall install --guard
+npx --yes github:mcaney006/adderall install --guard
 ```
 
-Open `/hooks` in your client and review the Adderall entries. Codex requires
-trust before they run. Start the request with `/adderall` in Claude Code or
-`$adderall` in Codex. A new prompt starts a new turn.
+Review the entries in `/hooks` and approve the ones you trust. Start a new
+prompt with `/adderall` in Claude Code or `$adderall` in Codex. Other prompts
+leave the guard off.
 
-To preview the changes add `--dry-run`. Use `--claude` or `--codex` for one
-client. Run from a checkout with Bun using `bun bin/adderall.mjs install --guard`.
+The first run needs Clang 14+ and Git. On macOS, install the Xcode Command
+Line Tools. On Linux, use a current glibc distribution with OpenSSL 3.
+The launcher uses Bend 2.0.41 or downloads the matching compiler from
+GitHub and verifies its SHA-256. It caches the native build. Each hook
+runs the binary directly.
 
-### Skill only
-
-Omit `--guard` for the [Markdown instructions](skills/adderall/SKILL.md)
-without any hooks or Rust build. Add `--project` for a project-local copy.
+From a checkout, skip npm entirely.
 
 ```sh
-npx github:mcaney006/adderall install
+bin/adderall install --guard
 ```
 
-## What gets blocked
+Omit `--guard` for the [skill alone](skills/adderall/SKILL.md). Select one
+client with `--claude` or `--codex`. Add `--project` for project-local skill
+files. Hooks are user-wide. Use `--dry-run` to preview client changes.
 
-If two completed calls have the same inputs and results, the guard denies a
-third identical call before it runs. It also catches repeating sequences.
+## When the guard intervenes
 
 | Completed calls | Next call | Decision |
 | --- | --- | --- |
-| Test failed twice with the same output | Same test | Deny |
-| Read A, read B, read A, read B with unchanged contents | Read A | Deny |
-| Test failed twice with different errors | Same test | Continue |
-| Two identical failures, then a successful editor change | Same test | Continue |
+| A, A with identical results | A | Block |
+| A, B, A, B with matching results | A | Block |
+| A, B, A, B with matching results | B | Allow |
+| Same command, different errors | Same command | Allow |
+| Two identical failures, successful edit | Same command | Allow |
 
-The [detector](src/lib.rs) stores the last 16 completed action and result
+[The detector](src/cycle.bend) keeps the last 16 pairs of action and result
 fingerprints. For each period from 1 through 8 it compares the last two
-blocks. If they match and the next action would restart the block, it denies
-that action. The worst case is 36 pair comparisons. A denial never counts as
-another completed call.
+blocks and checks whether the proposed action restarts the block. That
+takes at most 36 pair comparisons. [Nine laws](LAWS.bend) document cases
+checked by the [Bend proofs](PROOF.bend).
 
-The guard watches shell, read, search and editor events that the client
-exposes. A successful editor event clears history. A shell command that
-changes files does not count as an editor event. Deliberate polling can look
-like a loop. Run repeated measurements in one bounded benchmark.
+The guard matches starts and completions by tool ID and action. It ignores
+timing metadata and Bash descriptions. It keeps arguments, working directory,
+exit status and output significant. A successful editor event resets the
+history. Shell commands that change files do not signal an editor event.
 
-The hook never grants permissions or rewrites commands. It cannot change
-model inference speed, see private reasoning, or prevent retries outside
-the watched tools. If the event is unsupported, larger than 8 MiB or state
-is unavailable, the client handles the call normally.
+Intentional polling can look like a cycle. Put repeated measurements in one
+bounded benchmark. The guard only sees events the client delivers. It cannot
+speed up model inference, approve tools or prevent every possible retry.
 
-## Commands
+## Scope and removal
 
-| Optional mode | What the agent does |
+The skill supports `ship`, `debug`, `perf`, `audit` and `decide`. The agent
+infers the mode when you omit it.
+
+| Location | Purpose |
 | --- | --- |
-| `ship` | Complete the change and exercise the user-facing path. |
-| `debug` | Reproduce the failure and test the fix. |
-| `perf` | Compare equivalent work under matching conditions. |
-| `audit` | Review without editing. Rank defects by impact. |
-| `decide` | Choose an option and say what would change the decision. |
+| `~/.claude/skills/adderall`, `~/.agents/skills/adderall` | Skill files |
+| `~/.claude/settings.json`, `$CODEX_HOME/hooks.json` | Opt-in hook registrations. Codex defaults to `~/.codex`. |
+| `~/.adderall/bin` | Native guard and install receipt |
+| `~/.adderall/state` | Lock files and 128-bit SHA-256 fingerprints of events |
+| `$XDG_CACHE_HOME/adderall` | Build cache, defaults to `~/.cache/adderall` |
 
-Omit the mode to infer it. Invoke the skill alone to resume unfinished work.
-
-## Files and removal
-
-Skills live under `~/.claude/skills/adderall` and `~/.agents/skills/adderall`.
-The installer recognizes unmodified v1 copies and preserves local edits.
-
-The guard installs in `~/.adderall/bin`. It merges its entries into
-`~/.claude/settings.json` and `$CODEX_HOME/hooks.json` (default
-`~/.codex/hooks.json`). Existing settings files must be valid JSON.
-The hook reads events locally. State under `~/.adderall/state` contains
-truncated SHA-256 fingerprints, never raw prompts, commands or output.
-Stop, session end or the next prompt clears prior turn history. The guard
-discards stale state after two hours of inactivity on the next access.
+The installer upgrades recognized, unmodified copies. It refuses to replace
+edited files or conflicting registrations. Settings must be valid JSON.
+Use the same client and scope options for removal.
 
 ```sh
-npx github:mcaney006/adderall status --guard
-npx github:mcaney006/adderall uninstall --guard
+npx --yes github:mcaney006/adderall status --guard
+npx --yes github:mcaney006/adderall uninstall --guard
 ```
 
-Use the same client and scope flags you installed with. Status checks the
-files and registrations. Verify trust separately in the client's hook menu.
+The guard stores no raw prompts, commands or results. Stop, session end and
+the next prompt clear turn history. State older than two hours expires on
+access. Events above 1 MiB, unsupported events, invalid JSON and inaccessible
+state leave normal client permissions in effect.
 
-## Test
+## Development
 
 ```sh
-cargo test --locked
-cargo build --release --locked
-ADDERALL_GUARD_BIN="$PWD/target/release/adderall-guard" npm test
-node bench.mjs
+test/run.sh
+bin/toolchain PROOF.bend --verdict  # independent BendTT check with Lean 4.34.0
 ```
 
-The benchmark reports per-event overhead, including process startup.
-[Evaluation prompts](evals.md) measure task quality separately.
-See the [Claude Code](https://code.claude.com/docs/en/hooks) and
-[Codex](https://developers.openai.com/codex/hooks/) hook references.
+The [installer](src/main.bend), [hook](src/hook.bend), [JSON codec](src/json.bend)
+and [benchmark](bench.bend) use Bend. [Native effects](src/host.c) provide
+stdin, SHA-256, file locks and reversible file operations. Shell scripts
+bootstrap the compiler and exercise the two client protocols.
+
+Tests use temporary homes. The benchmark times 100 native hook processes
+after 20 warmups and checks the final denial. [Evaluation prompts](evals.md)
+measure end-to-end task quality separately.

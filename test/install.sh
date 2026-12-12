@@ -80,7 +80,7 @@ rm "$hooks"
 printf '%s\n' '{"hooks":{"Stop":false}}' >"$hooks"
 expect 2 install --guard
 rm "$hooks"
-CODEX_HOME="$tmp/missing/child" expect 2 install --guard
+(export CODEX_HOME="$tmp/missing/child"; expect 2 install --guard)
 cmp "$settings" "$tmp/before"
 test ! -e "$guard"
 test ! -e "$claude"

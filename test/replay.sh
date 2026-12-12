@@ -101,7 +101,7 @@ for client in claude codex; do
   run 5 "$a"
   run 6 "$b"
   if [ "$client" = codex ]; then
-    turn=',"turn_id":"stale"' emit Stop '"stop_hook_active":false'
+    (turn=',"turn_id":"stale"'; emit Stop '"stop_hook_active":false')
   fi
   denied 7 "$a"
   independent one & left=$!

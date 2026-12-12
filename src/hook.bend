@@ -229,13 +229,13 @@ def transact(active: Bool, +path: String, +event: J.Json, +kind: String, turn: S
         decision : Decision <- resume(decode(J.parse(raw)), event, kind, turn, reset)
         emit(decision, path, prior)
 
-def locked(+base: String, path: String, active: Bool, +event: J.Json, kind: String) -> IO(Unit):
+def locked(+base: String, path: String, shard: String, active: Bool, +event: J.Json, kind: String) -> IO(Unit):
   +dir = base ++ "/state"
   +t = text(event, "turn_id")
   do IO<Unit>:
     root : String <- F.fs("private", base, "", "")
     state : String <- Bool.pick(IO(String), String.eq(root, "ok"), F.fs("private", dir, "", ""), IO.pure(String, ""))
-    lock : String <- Bool.pick(IO(String), String.eq(state, "ok"), F.fs("lock", dir ++ "/.lock", "", ""), IO.pure(String, ""))
+    lock : String <- Bool.pick(IO(String), String.eq(state, "ok"), F.fs("lock", dir ++ "/.lock-" ++ shard, "", ""), IO.pure(String, ""))
     turn : String <- Bool.pick(IO(String), String.is_empty(t), IO.pure(String, ""), fingerprint(t))
     Bool.pick(IO(Unit), String.eq(lock, "ok"), transact(active, path, event, kind, turn), IO.pure(Unit, Unit{}))
 
@@ -250,7 +250,7 @@ def process(ok: Bool, client: String, session: String, home: String, +event: J.J
         +path : String = base ++ "/state/" ++ key ++ ".json"
         file : String <- F.fs("kind", path, "", "")
         check : Bool = Bool.not(String.is_empty(key)) && (active || String.eq(file, "file"))
-        Bool.pick(IO(Unit), check, locked(base, path, active, event, kind), IO.pure(Unit, Unit{}))
+        Bool.pick(IO(Unit), check, locked(base, path, String.take(key, 2n), active, event, kind), IO.pure(Unit, Unit{}))
 
 def handle(input: +Maybe<J.Json>, client: String, +home: String) -> IO(Unit):
   match input:
@@ -265,5 +265,5 @@ def handle(input: +Maybe<J.Json>, client: String, +home: String) -> IO(Unit):
 
 def hook(client: String, home: String) -> IO(Unit):
   do IO<Unit>:
-    event : String <- F.fs("stdin", "", "262144", "")
+    event : String <- F.fs("stdin", "", "1048576", "")
     handle(J.parse(event), client, home)

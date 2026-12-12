@@ -22,7 +22,12 @@ if [ ! -d "$dir" ]; then
   trap 'rm -rf "$tmp"' EXIT
   url="https://github.com/bendlang/bend/releases/download/v$version/bend-$version-$platform.tar.gz"
   curl -fsSL --retry 3 "$url" -o "$tmp/archive"
-  (cd "$tmp" && printf '%s  archive\n' "$sha" | shasum -a 256 -c - >&2)
+  (cd "$tmp"
+   if command -v sha256sum >/dev/null; then
+     printf '%s  archive\n' "$sha" | sha256sum -c - >&2
+   else
+     printf '%s  archive\n' "$sha" | shasum -a 256 -c - >&2
+   fi)
   mkdir "$tmp/pkg"
   tar -xzf "$tmp/archive" -C "$tmp/pkg"
   mv "$tmp/pkg" "$dir"

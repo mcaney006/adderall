@@ -154,7 +154,10 @@ static Term fs_run(Env e, Term *f, IoWork *w) {
   } else if (!strcmp(op, "mode") || !strcmp(op, "age")) {
     if (!lstat(path, &st) && S_ISREG(st.st_mode)) {
       if (!strcmp(op, "mode")) snprintf(buf, sizeof buf, "%o", st.st_mode & 0777);
-      else snprintf(buf, sizeof buf, "%lld", (long long)(time(NULL) - st.st_mtime));
+      else {
+        double seconds = difftime(time(NULL), st.st_mtime);
+        snprintf(buf, sizeof buf, "%.0f", seconds > 0 ? seconds : 0);
+      }
       out = buf;
     }
   } else if (!strcmp(op, "count")) {
