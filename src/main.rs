@@ -69,8 +69,13 @@ enum Decision {
 
 impl State {
     fn observe(&mut self, event: &Value, kind: &str) -> Decision {
-        let Some(name) = event["tool_name"].as_str() else { return Decision::Skip };
-        let edit = matches!(name, "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch");
+        let Some(name) = event["tool_name"].as_str() else {
+            return Decision::Skip;
+        };
+        let edit = matches!(
+            name,
+            "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch"
+        );
         if !edit && !matches!(name, "Bash" | "Read" | "Grep" | "Glob") {
             return Decision::Skip;
         }
@@ -130,7 +135,11 @@ fn group_writable(meta: &fs::Metadata) -> bool {
 
 fn save(state: &State, path: &Path) -> io::Result<()> {
     let temp = path.with_extension(format!("{}.tmp", std::process::id()));
-    let mut f = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp)?;
+    let mut f = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temp)?;
     let result = (|| {
         f.write_all(&serde_json::to_vec(state)?)?;
         fs::rename(&temp, path)
@@ -146,8 +155,16 @@ fn process(client: &str, event: &Value) -> io::Result<()> {
         return Ok(());
     };
     let kind = event["hook_event_name"].as_str().unwrap_or("");
-    if !matches!(kind, "UserPromptSubmit" | "Stop" | "SessionEnd" | "PreToolUse"
-        | "PostToolUse" | "PostToolUseFailure") || !event["agent_id"].is_null() {
+    if !matches!(
+        kind,
+        "UserPromptSubmit"
+            | "Stop"
+            | "SessionEnd"
+            | "PreToolUse"
+            | "PostToolUse"
+            | "PostToolUseFailure"
+    ) || !event["agent_id"].is_null()
+    {
         return Ok(());
     }
     let active = kind == "UserPromptSubmit" && invoked(event["prompt"].as_str().unwrap_or(""));
@@ -170,19 +187,34 @@ fn process(client: &str, event: &Value) -> io::Result<()> {
     if lock_path.symlink_metadata().is_ok_and(|m| !m.is_file()) {
         return Ok(());
     }
-    let lock = OpenOptions::new().read(true).write(true).create(true).truncate(false)
-        .mode(0o600).open(lock_path)?;
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(lock_path)?;
     lock.lock()?;
     let turn = event["turn_id"].as_str().map(|s| fingerprint(s.as_bytes()));
     if active {
-        return save(&State { turn, ..State::default() }, &path);
+        return save(
+            &State {
+                turn,
+                ..State::default()
+            },
+            &path,
+        );
     }
-    let Ok(meta) = path.symlink_metadata() else { return Ok(()) };
+    let Ok(meta) = path.symlink_metadata() else {
+        return Ok(());
+    };
     if !meta.is_file() {
         return Ok(());
     }
-    if matches!(kind, "UserPromptSubmit" | "SessionEnd") || meta.len() > 65536
-        || meta.modified()?.elapsed().unwrap_or_default() > TTL {
+    if matches!(kind, "UserPromptSubmit" | "SessionEnd")
+        || meta.len() > 65536
+        || meta.modified()?.elapsed().unwrap_or_default() > TTL
+    {
         return fs::remove_file(path);
     }
     let Ok(mut state) = serde_json::from_slice::<State>(&fs::read(&path)?) else {
@@ -199,11 +231,14 @@ fn process(client: &str, event: &Value) -> io::Result<()> {
         Decision::Save => save(&state, &path),
         Decision::Deny(period) => {
             let reason = format!("Adderall stopped a repeated sequence of {period} tool call(s) with unchanged results. Use a different test or fix the cause. If blocked, report it once.");
-            println!("{}", json!({"hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": reason
-            }}));
+            println!(
+                "{}",
+                json!({"hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": reason
+                }})
+            );
             Ok(())
         }
     }
@@ -215,13 +250,19 @@ fn main() {
         return;
     }
     let mut input = Vec::new();
-    if io::stdin().take(MAX_EVENT + 1).read_to_end(&mut input).is_err()
-        || input.len() as u64 > MAX_EVENT {
+    if io::stdin()
+        .take(MAX_EVENT + 1)
+        .read_to_end(&mut input)
+        .is_err()
+        || input.len() as u64 > MAX_EVENT
+    {
         return;
     }
     if let Ok(event) = serde_json::from_slice(&input) {
         if process(&client, &event).is_err() {
-            eprintln!("Adderall guard could not access local state. Normal client permissions apply.");
+            eprintln!(
+                "Adderall guard could not access local state. Normal client permissions apply."
+            );
         }
     }
 }
@@ -241,9 +282,11 @@ mod tests {
 
     #[test]
     fn timing_is_noise_but_exit_code_is_evidence() {
-        let event = |ms, code| json!({"tool_response": {
-            "output": "same", "metadata": {"duration_ms": ms, "exit_code": code}
-        }});
+        let event = |ms, code| {
+            json!({"tool_response": {
+                "output": "same", "metadata": {"duration_ms": ms, "exit_code": code}
+            }})
+        };
         assert_eq!(evidence(&event(10, 1)), evidence(&event(20, 1)));
         assert_ne!(evidence(&event(10, 1)), evidence(&event(10, 0)));
     }

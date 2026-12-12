@@ -3,11 +3,13 @@ import {
   closeSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync,
   readFileSync, rmdirSync, unlinkSync, writeFileSync,
 } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { configureGuard, replace } from './guard.mjs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
 const read = path => readFileSync(new URL(path, import.meta.url));
-const options = ['--project', '--claude', '--codex', '--dry-run'];
+const options = ['--guard', '--project', '--claude', '--codex', '--dry-run'];
 
 function directoryExists(path) {
   const stat = lstatSync(path, { throwIfNoEntry: false });
@@ -36,13 +38,45 @@ function status(dir, files) {
   return 'installed';
 }
 
+// Upgrade only byte-for-byte matches of the two original releases.
+const previous = new Map([
+  ['ad1d1b10e2462e6030291878475ec4026c54ebb5bdf4fbb4901658b5967c5495',
+   '2dd84e23ac214257fa38806a661951c350373ee91412cb48bb5f162210aef4de'],
+  ['3f42c35511d4aa38b65b6b1ed3dbdd9769b77718f90858329b15f90b37e61ec3',
+   '5e837255bce8861d2ca41dd60afcf6792282a622d01ede2211516a01e759f955'],
+]);
+
+function upgrade(dir, files) {
+  const changes = [];
+  const old = {};
+  function inspect(name, after) {
+    const path = join(dir, name);
+    const entry = lstatSync(path, { throwIfNoEntry: false });
+    if (!entry?.isFile() || entry.size > 16384) return;
+    const before = readFileSync(path);
+    changes.push({ path, before, after, mode: entry.mode & 0o777 });
+    return createHash('sha256').update(before).digest('hex');
+  }
+  const key = inspect('SKILL.md', files['SKILL.md']);
+  if (!previous.has(key)) return;
+  old['SKILL.md'] = changes[0].before;
+  if (files.agents) {
+    if (!directoryExists(join(dir, 'agents'))) return;
+    if (inspect('agents/openai.yaml', files.agents['openai.yaml']) !== previous.get(key)) return;
+    old.agents = { 'openai.yaml': changes[1].before };
+  }
+  if (status(dir, old) === 'installed') return changes;
+}
+
 function target(base, client, files) {
   const root = join(base, client === 'claude' ? '.claude' : '.agents');
   const parent = join(root, 'skills');
   const dir = join(parent, 'adderall');
   directoryExists(root);
   directoryExists(parent);
-  return { client, root, parent, dir, files, state: status(dir, files) };
+  const current = status(dir, files);
+  const updates = current === 'different' && upgrade(dir, files);
+  return { client, root, parent, dir, files, updates, state: updates ? 'outdated' : current };
 }
 
 function createDirectory(dir, undo) {
@@ -77,16 +111,24 @@ function createTree(dir, files, undo) {
   }
 }
 
-function install(targets) {
+function install(targets, flags) {
   const undo = [];
   try {
-    for (const { root, parent, dir, files } of targets) {
+    for (const { root, parent, dir, files, updates } of targets) {
+      if (updates) {
+        for (const change of updates) {
+          replace(change);
+          undo.push(() => replace({ ...change, before: change.after, after: change.before }));
+        }
+        continue;
+      }
       for (const path of [root, parent]) {
         if (!directoryExists(path)) createDirectory(path, undo);
       }
       createTree(dir, files, undo);
       if (status(dir, files) !== 'installed') throw new Error(`Could not verify ${dir}`);
     }
+    configureGuard('install', flags);
   } catch (error) {
     for (const revert of undo.reverse()) {
       try {
@@ -114,10 +156,11 @@ function main([command = 'help', ...flags]) {
     const { version } = JSON.parse(read('../package.json'));
     if (command === '-v' || command === '--version') return console.log(version);
     return console.log(`Adderall ${version}
-Usage: adderall <install|status|uninstall> [--claude|--codex] [--project] [--dry-run]
+Usage: adderall <install|status|uninstall> [--claude|--codex] [--project | --guard] [--dry-run]
 
 Defaults to both clients in your home directory.
-Use --project for the current directory or --dry-run to preview changes.`);
+Use --project for the current directory or --dry-run to preview changes.
+Use --guard to include the native Rust hooks (user scope, macOS/Linux).`);
   }
   if (!['install', 'status', 'uninstall'].includes(command)) throw new Error('Unknown command. Use --help.');
   for (const flag of flags) {
@@ -127,6 +170,9 @@ Use --project for the current directory or --dry-run to preview changes.`);
     throw new Error('Omit client flags to select both.');
   }
 
+  if (flags.includes('--project') && flags.includes('--guard')) {
+    throw new Error('The guard is a user-level install.');
+  }
   const base = flags.includes('--project') ? process.cwd() : homedir();
   if (!isAbsolute(base) || !directoryExists(base)) throw new Error('Invalid home or project directory.');
   const skill = read('../skills/adderall/SKILL.md');
@@ -142,24 +188,26 @@ Use --project for the current directory or --dry-run to preview changes.`);
     targets.push(target(base, 'codex', { 'SKILL.md': skill, agents: { 'openai.yaml': ui } }));
   }
   if (command === 'status') {
+    configureGuard(command, flags);
     for (const { client, state, dir } of targets) console.log(`${client}  ${state}  ${dir}`);
     if (targets.some(t => t.state !== 'installed')) process.exitCode = 1;
     return;
   }
-  const conflict = targets.find(t => t.state === 'different');
+  const conflict = targets.find(t => t.state === 'different' || (t.state === 'outdated' && command !== 'install'));
   if (conflict) throw new Error(`Local edits or another version found. Move ${conflict.dir} aside first.`);
 
-  const required = command === 'install' ? 'missing' : 'installed';
-  const changes = targets.filter(t => t.state === required);
+  const changes = targets.filter(t => command === 'install' ? t.state !== 'installed' : t.state === 'installed');
   if (flags.includes('--dry-run')) {
-    for (const { dir } of changes) console.log(`Would ${command} ${dir}`);
-    if (!changes.length) console.log('No changes.');
+    configureGuard(command, flags);
+    for (const { dir, updates } of changes) console.log(`Would ${updates ? 'upgrade' : command} ${dir}`);
+    if (!changes.length) console.log('Skill files unchanged.');
   } else if (command === 'install') {
-    install(changes);
+    install(changes, flags);
     for (const { client } of targets) {
       console.log(client === 'claude' ? 'Claude Code   /adderall <task>' : 'Codex CLI     $adderall <task>');
     }
   } else {
+    configureGuard(command, flags);
     for (const { dir, files } of changes) {
       removeTree(dir, files);
       console.log(`Removed ${dir}`);

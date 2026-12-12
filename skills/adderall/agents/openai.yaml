@@ -1,4 +1,4 @@
 interface:
   display_name: "Adderall"
-  short_description: "Finish a task and check the result"
-  default_prompt: "Use $adderall to finish the current task and verify the result."
+  short_description: "Run independent checks in parallel and break retry cycles"
+  default_prompt: "Use $adderall to finish the task, avoid repeated work and verify the result."

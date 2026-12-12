@@ -27,10 +27,8 @@ impl History {
     /// The result of each prior call matters as much as its arguments.
     pub fn cycle(&self, next: Fingerprint) -> Option<usize> {
         let n = self.0.len();
-        (1..=MAX_PERIOD.min(n / 2)).find(|&p| {
-            self.0[n - p].0 == next
-                && (n - p..n).all(|i| self.0[i] == self.0[i - p])
-        })
+        (1..=MAX_PERIOD.min(n / 2))
+            .find(|&p| self.0[n - p].0 == next && (n - p..n).all(|i| self.0[i] == self.0[i - p]))
     }
 }
 

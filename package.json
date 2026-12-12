@@ -1,7 +1,7 @@
 {
   "name": "@mcaney006/adderall",
-  "version": "1.0.1",
-  "description": "A Claude Code and Codex skill for debugging, benchmarking, reviewing and shipping changes.",
+  "version": "2.0.0",
+  "description": "A focused Claude Code and Codex skill with an optional Rust guard against repeated tool calls.",
   "repository": "github:mcaney006/adderall",
   "license": "UNLICENSED",
   "type": "module",
@@ -10,10 +10,15 @@
   },
   "files": [
     "bin/adderall.mjs",
+    "bin/guard.mjs",
+    "Cargo.toml",
+    "Cargo.lock",
+    "src/lib.rs",
+    "src/main.rs",
     "skills/adderall/SKILL.md",
     "skills/adderall/agents/openai.yaml"
   ],
   "scripts": {
-    "test": "node --test test/installer.test.mjs"
+    "test": "node --test test/*.test.mjs"
   }
 }
