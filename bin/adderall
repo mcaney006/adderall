@@ -1,0 +1,23 @@
+#!/bin/sh
+# npm links this launcher into .bin. Keep the caller's working directory.
+set -eu
+file=$0
+while [ -L "$file" ]; do
+  link=$(readlink "$file")
+  case $link in /*) file=$link ;; *) file=$(dirname "$file")/$link ;; esac
+done
+root=$(CDPATH= cd -P "$(dirname "$file")/.." && pwd)
+umask 077
+cache=${XDG_CACHE_HOME:-"$HOME/.cache"}/adderall
+key=$(cd "$root" && shasum -a 256 src/*.bend src/host.c bin/toolchain | shasum -a 256 | cut -d' ' -f1)
+bin="$cache/$(uname -s)-$(uname -m)-$key"
+if [ ! -x "$bin" ]; then
+  mkdir -p "$cache"
+  tmp=$(mktemp -d "$cache/build.XXXXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  "$root/bin/toolchain" "$root/src/main.bend" -o "$tmp/adderall"
+  mv "$tmp/adderall" "$bin"
+  rmdir "$tmp"
+  trap - EXIT
+fi
+exec "$bin" --root "$root" "$@"

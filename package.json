@@ -1,24 +1,10 @@
 {
   "name": "@mcaney006/adderall",
-  "version": "2.0.0",
-  "description": "A focused Claude Code and Codex skill with an optional Rust guard against repeated tool calls.",
+  "version": "3.0.0",
+  "description": "A Bend skill and native retry guard for Claude Code and Codex.",
   "repository": "github:mcaney006/adderall",
   "license": "UNLICENSED",
-  "type": "module",
-  "bin": {
-    "adderall": "bin/adderall.mjs"
-  },
-  "files": [
-    "bin/adderall.mjs",
-    "bin/guard.mjs",
-    "Cargo.toml",
-    "Cargo.lock",
-    "src/lib.rs",
-    "src/main.rs",
-    "skills/adderall/SKILL.md",
-    "skills/adderall/agents/openai.yaml"
-  ],
-  "scripts": {
-    "test": "node --test test/*.test.mjs"
-  }
+  "bin": { "adderall": "bin/adderall" },
+  "files": ["bin", "src", "skills", "PROOF.bend", "LAWS.bend"],
+  "scripts": { "test": "sh test/run.sh" }
 }
