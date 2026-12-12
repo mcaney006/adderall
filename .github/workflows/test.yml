@@ -14,6 +14,8 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: cargo generate-lockfile && cat Cargo.lock
       - run: cargo test --locked
+      - run: cargo build --locked
+      - run: ADDERALL_GUARD_BIN="$PWD/target/debug/adderall-guard" node --test test/replay.test.mjs
       - run: npm test
+      - run: cargo fmt && git diff -- src
