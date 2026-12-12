@@ -9,37 +9,45 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: 15
+    env:
+      XDG_CACHE_HOME: ${{ github.workspace }}/.cache
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - run: cargo fmt --check && cargo test --locked
-      - name: Install the package, replay both hook protocols and remove it
-        shell: bash
+      - name: Check proofs, compile and replay both clients
+        run: test/run.sh
+      - name: Test the packaged CLI in a clean home
         run: |
-          set -eu
-          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
-          export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
           export HOME="$(mktemp -d)"
           export CODEX_HOME="$HOME/.codex"
-          export ADDERALL_GUARD_BIN="$HOME/.adderall/bin/adderall-guard"
-          package="$(npm pack --quiet --ignore-scripts)"
-          cli() { npx --offline --yes --package="file:$PWD/$package" -- adderall "$@" --guard; }
+          pkg="$(npm pack --quiet --ignore-scripts)"
+          cli() { npx --offline --yes --package="file:$PWD/$pkg" -- adderall "$@" --guard; }
           cli install
           cli status
-          npm test
-          node bench.mjs "$ADDERALL_GUARD_BIN"
+          ADDERALL_GUARD_BIN="$HOME/.adderall/bin/adderall-guard" test/replay.sh
           cli uninstall
-          test ! -e "$ADDERALL_GUARD_BIN"
-      - name: Check the public GitHub install command
+          test ! -e "$HOME/.adderall/bin/adderall-guard"
+      - name: Check a public install from this Git revision
         if: github.event_name == 'push' && github.repository == 'mcaney006/adderall' && runner.os == 'Linux'
         run: |
           export HOME="$(mktemp -d)"
           npx --yes "github:$GITHUB_REPOSITORY#$GITHUB_SHA" install --project
           cmp skills/adderall/SKILL.md .agents/skills/adderall/SKILL.md
           cmp skills/adderall/SKILL.md .claude/skills/adderall/SKILL.md
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Recheck the detector with the independent BendTT kernel
+        run: |
+          curl -fsSL --retry 3 https://github.com/leanprover/lean4/releases/download/v4.34.0/lean-4.34.0-linux.tar.zst -o lean.tar.zst
+          echo 'caaa98356098c85dc0fcbbd28e1ec66f39eb6551829972b752ff20e1286b646b  lean.tar.zst' | sha256sum -c -
+          tar --zstd -xf lean.tar.zst
+          export PATH="$PWD/lean-4.34.0-linux/bin:$PATH"
+          bin/toolchain PROOF.bend --verdict | tee verdict
+          grep -F 'ALL PROOFS CHECK' verdict
